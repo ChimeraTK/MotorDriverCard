@@ -43,6 +43,27 @@ MotorControlerConfig ConfigCalculator::calculateConfig(
   return motorControlerConfig;
 }
 
+ParametersCalculator::ChipParameters ConfigCalculator::getChipParameters(mtca4u::MotorControlerConfig const& config) {
+  return {config.dividersAndMicroStepResolutionData.getPulseDivider(),
+      config.dividersAndMicroStepResolutionData.getRampDivider(), config.maximumAcceleration, config.maximumVelocity,
+      config.proportionalityFactorData.getDivisionParameter(),
+      config.proportionalityFactorData.getMultiplicationParameter(),
+      config.dividersAndMicroStepResolutionData.getMicroStepResolution(),
+      config.driverControlData.getMicroStepResolution(), config.stallGuardControlData.getCurrentScale(),
+      std::list<std::string>()};
+}
+
+ConfigCalculator::EndSwitchConfig ConfigCalculator::getEndSwitchConfig(mtca4u::MotorControlerConfig const& config) {
+  unsigned int endSwitchConfig = USE_BOTH;
+  if(config.referenceConfigAndRampModeData.getDISABLE_STOP_L()) {
+    endSwitchConfig |= IGNORE_NEGATIVE;
+  }
+  if(config.referenceConfigAndRampModeData.getDISABLE_STOP_R()) {
+    endSwitchConfig |= IGNORE_POSITIVE;
+  }
+  return static_cast<EndSwitchConfig>(endSwitchConfig);
+}
+
 void ConfigCalculator::checkEndSwitchConfig(EndSwitchConfig const& endSwitchConfig) {
   switch(endSwitchConfig) {
     case USE_BOTH:

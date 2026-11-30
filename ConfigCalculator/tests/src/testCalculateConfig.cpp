@@ -75,4 +75,61 @@ BOOST_AUTO_TEST_CASE(testeEndSwitchConfig) {
       std::invalid_argument);
 }
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+BOOST_AUTO_TEST_CASE(testGetChipParameters) {
+#pragma GCC diagnostic pop
+
+  ParametersCalculator::ChipParameters const chipParameters(1, // pulseDiv
+      2,                                                       // rampDiv
+      3,                                                       // aMax
+      4,                                                       // vMax
+      5,                                                       // pDiv
+      0x56,                                                    // pMul, must fit into 7 bits
+      6,                                                       // controllerMicroStepValue
+      7,                                                       // driverMicroStepValue
+      8,                                                       // currentScale
+      std::list<std::string>());                               // an empty list
+
+  mtca4u::MotorControlerConfig const controllerConfig =
+      ConfigCalculator::calculateConfig(chipParameters, ConfigCalculator::USE_BOTH);
+
+  ParametersCalculator::ChipParameters const extractedParameters =
+      ConfigCalculator::getChipParameters(controllerConfig);
+
+  BOOST_CHECK_EQUAL(extractedParameters.pulseDiv, chipParameters.pulseDiv);
+  BOOST_CHECK_EQUAL(extractedParameters.rampDiv, chipParameters.rampDiv);
+  BOOST_CHECK_EQUAL(extractedParameters.aMax, chipParameters.aMax);
+  BOOST_CHECK_EQUAL(extractedParameters.vMax, chipParameters.vMax);
+  BOOST_CHECK_EQUAL(extractedParameters.pDiv, chipParameters.pDiv);
+  BOOST_CHECK_EQUAL(extractedParameters.pMul, chipParameters.pMul);
+  BOOST_CHECK_EQUAL(extractedParameters.controllerMicroStepValue, chipParameters.controllerMicroStepValue);
+  BOOST_CHECK_EQUAL(extractedParameters.driverMicroStepValue, chipParameters.driverMicroStepValue);
+  BOOST_CHECK_EQUAL(extractedParameters.currentScale, chipParameters.currentScale);
+}
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+BOOST_AUTO_TEST_CASE(testGetEndSwitchConfig) {
+#pragma GCC diagnostic pop
+
+  ParametersCalculator::ChipParameters const chipParameters(1, 2, 3, 4, 5, 0x56, 6, 7, 8, std::list<std::string>());
+
+  for(auto const endSwitchConfig : {ConfigCalculator::USE_BOTH, ConfigCalculator::IGNORE_NEGATIVE,
+          ConfigCalculator::IGNORE_POSITIVE, ConfigCalculator::IGNORE_BOTH}) {
+    mtca4u::MotorControlerConfig const controllerConfig =
+        ConfigCalculator::calculateConfig(chipParameters, endSwitchConfig);
+    BOOST_CHECK(ConfigCalculator::getEndSwitchConfig(controllerConfig) == endSwitchConfig);
+  }
+
+  // only the two bits of the end switch configuration may be interpreted, the
+  // ramp mode and the other bits of the register are ignored
+  mtca4u::MotorControlerConfig controllerConfig =
+      ConfigCalculator::calculateConfig(chipParameters, ConfigCalculator::IGNORE_NEGATIVE);
+  controllerConfig.referenceConfigAndRampModeData.setRampMode(0x3);
+  controllerConfig.referenceConfigAndRampModeData.setSOFT_STOP(1);
+  controllerConfig.referenceConfigAndRampModeData.setREF_RnL(1);
+  BOOST_CHECK(ConfigCalculator::getEndSwitchConfig(controllerConfig) == ConfigCalculator::IGNORE_NEGATIVE);
+}
+
 BOOST_AUTO_TEST_SUITE_END()

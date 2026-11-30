@@ -25,6 +25,17 @@ class ConfigCalculator {
   static mtca4u::MotorControlerConfig calculateConfig(
       ParametersCalculator::ChipParameters const& chipParameters, EndSwitchConfig const& endSwitchConfig);
 
+  /** Extract the chip parameters from a motor controller config.
+   *  This is the inverse of calculateConfig(). The warnings of the returned
+   *  chip parameters are empty because the config does not store them.
+   */
+  static ParametersCalculator::ChipParameters getChipParameters(mtca4u::MotorControlerConfig const& config);
+
+  /** Get the end switch configuration from a motor controller config.
+   *  This is the inverse of the end switch part of calculateConfig().
+   */
+  static EndSwitchConfig getEndSwitchConfig(mtca4u::MotorControlerConfig const& config);
+
  private:
   /** throws std::invalid_argument if the enum is not one of the
    *  pre-defined values

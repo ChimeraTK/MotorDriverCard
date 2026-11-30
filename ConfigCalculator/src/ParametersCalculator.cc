@@ -207,6 +207,62 @@ ParametersCalculator::ChipParameters ParametersCalculator::calculateParameters(
       currentScale, warnings);
 }
 
+ParametersCalculator::PhysicalParameters ParametersCalculator::calculatePhysicalParameters(
+    ParametersCalculator::ChipParameters const& chipParameters, double systemClock, double nStepsPerTurn) {
+  if((systemClock > 32) || (systemClock < 1)) {
+    throw std::invalid_argument("systemClock must be in the range 1..32");
+  }
+
+  if(nStepsPerTurn <= 0) {
+    throw std::invalid_argument("nStepsPerTurn must be positive");
+  }
+
+  if(chipParameters.controllerMicroStepValue > 6) {
+    throw std::invalid_argument("controllerMicroStepValue has to be in the range 0..6.");
+  }
+
+  if((chipParameters.vMax == 0) || (chipParameters.aMax == 0)) {
+    throw std::invalid_argument("The motor can neither move nor accelerate with vMax and aMax of 0.");
+  }
+
+  double microsteps = pow(2, chipParameters.controllerMicroStepValue);
+
+  double dividedSystemClockInHz = systemClock * 1e6 / systemClockPreDivider;
+
+  // the maximum microstep frequency which can be reached with the stored pulse
+  // divider (see calculateParameters())
+  double maxMicrostepFrequencyWithThisPulseDiv =
+      dividedSystemClockInHz * maximumAllowedVMax / nVMaxValues / pow(2, chipParameters.pulseDiv);
+
+  // the frequency which was the target of the calculation is not stored, but
+  // it is vMax/maximumAllowedVMax of the maximum frequency
+  double targetMicrostepFrequency = chipParameters.vMax / maximumAllowedVMax * maxMicrostepFrequencyWithThisPulseDiv;
+
+  // only the product of the full steps per turn and the maximum velocity is
+  // encoded in vMax
+  double maxRPM = targetMicrostepFrequency * secondsPerMinute / nStepsPerTurn / microsteps;
+
+  double maxMicrostepAccelerationWithThisRampDiv = dividedSystemClockInHz * dividedSystemClockInHz *
+      maximumAllowedAMax / nAMaxValues / velocityAccumulationClockPreDivider /
+      pow(2, static_cast<double>(chipParameters.rampDiv + chipParameters.pulseDiv));
+
+  double targetMicrostepAcceleration =
+      chipParameters.aMax / maximumAllowedAMax * maxMicrostepAccelerationWithThisRampDiv;
+
+  double timeToVMax = targetMicrostepFrequency / targetMicrostepAcceleration;
+
+  // The current scale is calculated by rounding down a quantisation of the
+  // maximum current, so the smallest current which results in this current
+  // scale is the next multiple of the current step. The highest current scale
+  // stands for all currents above the chip's maximum current.
+  double iMax = (chipParameters.currentScale + 1.) * iMaxTMC260 / nCurrentScaleValues;
+  if(iMax > iMaxTMC260) {
+    iMax = iMaxTMC260;
+  }
+
+  return {systemClock, microsteps, nStepsPerTurn, maxRPM, timeToVMax, iMax};
+}
+
 unsigned int ParametersCalculator::calculateDriverMicroStepValue(double microsteps) {
   // the switch statement needs an int, not a double
   int microstepsInt = static_cast<int>(microsteps);

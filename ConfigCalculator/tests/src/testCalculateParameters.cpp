@@ -6,6 +6,7 @@ using namespace boost::unit_test_framework;
 #include "ParametersCalculator.h"
 
 #include <stdexcept>
+#include <vector>
 
 // just for debugging the test
 void printWarnings(std::list<std::string> const& warnings) {
@@ -323,6 +324,103 @@ BOOST_AUTO_TEST_CASE(testPDiv) {
   physicalParameters.timeToVMax = 0.01;
   chipParameters = ParametersCalculator::calculateParameters(physicalParameters);
   BOOST_CHECK(chipParameters.pDiv == 0);
+}
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+BOOST_AUTO_TEST_CASE(testCalculatePhysicalParametersRoundTrip) {
+#pragma GCC diagnostic pop
+
+  // The chip parameters are a quantisation of the physical parameters, so the
+  // round trip has to reproduce the chip parameters, not the physical ones.
+  std::vector<ParametersCalculator::PhysicalParameters> const parameterSets{vt21Parameters,
+      ParametersCalculator::PhysicalParameters(32, 1, 200, 200, 0.5, 0.24),
+      ParametersCalculator::PhysicalParameters(16, 64, 400, 300, 0.2, 1.0),
+      ParametersCalculator::PhysicalParameters(8, 2, 100, 1000, 1.0, 0.1),
+      ParametersCalculator::PhysicalParameters(32, 16, 200, 400, 0.1, 2.0)};
+
+  for(auto const& physicalParameters : parameterSets) {
+    ParametersCalculator::ChipParameters const chipParameters =
+        ParametersCalculator::calculateParameters(physicalParameters);
+    ParametersCalculator::PhysicalParameters const derivedParameters =
+        ParametersCalculator::calculatePhysicalParameters(
+            chipParameters, physicalParameters.systemClock, physicalParameters.nStepsPerTurn);
+    ParametersCalculator::ChipParameters const recalculatedParameters =
+        ParametersCalculator::calculateParameters(derivedParameters);
+
+    BOOST_CHECK_EQUAL(derivedParameters.systemClock, physicalParameters.systemClock);
+    BOOST_CHECK_EQUAL(derivedParameters.nStepsPerTurn, physicalParameters.nStepsPerTurn);
+    BOOST_CHECK_EQUAL(derivedParameters.microsteps, physicalParameters.microsteps);
+
+    BOOST_CHECK_EQUAL(recalculatedParameters.pulseDiv, chipParameters.pulseDiv);
+    BOOST_CHECK_EQUAL(recalculatedParameters.rampDiv, chipParameters.rampDiv);
+    BOOST_CHECK_EQUAL(recalculatedParameters.vMax, chipParameters.vMax);
+    BOOST_CHECK_EQUAL(recalculatedParameters.aMax, chipParameters.aMax);
+    BOOST_CHECK_EQUAL(recalculatedParameters.pDiv, chipParameters.pDiv);
+    BOOST_CHECK_EQUAL(recalculatedParameters.pMul, chipParameters.pMul);
+    BOOST_CHECK_EQUAL(recalculatedParameters.controllerMicroStepValue, chipParameters.controllerMicroStepValue);
+    BOOST_CHECK_EQUAL(recalculatedParameters.driverMicroStepValue, chipParameters.driverMicroStepValue);
+    BOOST_CHECK_EQUAL(recalculatedParameters.currentScale, chipParameters.currentScale);
+  }
+}
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+BOOST_AUTO_TEST_CASE(testCalculatePhysicalParametersFromConfigFile) {
+#pragma GCC diagnostic pop
+
+  // The chip parameters of a config file for a motor with 16 microsteps,
+  // 200 full steps per turn, 400 RPM, 0.1 s to vMax and 1 A maximum current at
+  // a system clock of 32 MHz.
+  ParametersCalculator::ChipParameters const chipParameters(5, // pulseDiv
+      9,                                                       // rampDiv
+      0x728,                                                   // aMax
+      0x576,                                                   // vMax
+      5,                                                       // pDiv
+      0x59,                                                    // pMul
+      4,                                                       // controllerMicroStepValue
+      4,                                                       // driverMicroStepValue
+      28,                                                      // currentScale
+      std::list<std::string>());                               // an empty list
+
+  ParametersCalculator::PhysicalParameters const physicalParameters =
+      ParametersCalculator::calculatePhysicalParameters(chipParameters, 32, 200);
+
+  BOOST_CHECK_EQUAL(physicalParameters.systemClock, 32);
+  BOOST_CHECK_EQUAL(physicalParameters.nStepsPerTurn, 200);
+  BOOST_CHECK_EQUAL(physicalParameters.microsteps, 16);
+  BOOST_CHECK_CLOSE(physicalParameters.maxRPM, 400, 0.1);
+  BOOST_CHECK_CLOSE(physicalParameters.timeToVMax, 0.1, 0.1);
+  // the smallest current which results in current scale 28
+  BOOST_CHECK_CLOSE(physicalParameters.iMax, 29. * 1.1 / 32., 0.1);
+}
+
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Weffc++"
+BOOST_AUTO_TEST_CASE(testCalculatePhysicalParametersInvalid) {
+#pragma GCC diagnostic pop
+
+  ParametersCalculator::ChipParameters const chipParameters(
+      5, 9, 0x728, 0x576, 5, 0x59, 4, 4, 28, std::list<std::string>());
+
+  BOOST_CHECK_THROW(ParametersCalculator::calculatePhysicalParameters(chipParameters, 0.5, 200), std::invalid_argument);
+  BOOST_CHECK_THROW(ParametersCalculator::calculatePhysicalParameters(chipParameters, 33, 200), std::invalid_argument);
+  BOOST_CHECK_THROW(ParametersCalculator::calculatePhysicalParameters(chipParameters, 32, 0), std::invalid_argument);
+
+  ParametersCalculator::ChipParameters invalidChipParameters = chipParameters;
+  invalidChipParameters.vMax = 0;
+  BOOST_CHECK_THROW(
+      ParametersCalculator::calculatePhysicalParameters(invalidChipParameters, 32, 200), std::invalid_argument);
+
+  invalidChipParameters = chipParameters;
+  invalidChipParameters.aMax = 0;
+  BOOST_CHECK_THROW(
+      ParametersCalculator::calculatePhysicalParameters(invalidChipParameters, 32, 200), std::invalid_argument);
+
+  invalidChipParameters = chipParameters;
+  invalidChipParameters.controllerMicroStepValue = 7;
+  BOOST_CHECK_THROW(
+      ParametersCalculator::calculatePhysicalParameters(invalidChipParameters, 32, 200), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

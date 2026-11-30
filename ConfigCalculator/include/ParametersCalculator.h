@@ -81,6 +81,26 @@ class ParametersCalculator {
    */
   static ChipParameters calculateParameters(PhysicalParameters physicalParameters);
 
+  /** Calculate the physical parameters from the TMC429 and TMC260 parameters.
+   *  This is the inverse of calculateParameters(). It is needed to show the
+   *  physical parameters of a config file which was loaded from disk, because
+   *  only the chip parameters are stored in such a file.
+   *
+   *  Not all physical parameters can be recovered from the chip parameters:
+   *  - The system clock is not part of the chip parameters, so it has to be
+   *    provided by the caller.
+   *  - Only the product of the full steps per turn and the maximum velocity
+   *    is encoded in the chip parameters, so the full steps per turn have to
+   *    be provided by the caller and the maximum velocity is derived.
+   *  - The current scale is a quantisation of the maximum coil current, so the
+   *    smallest current which results in this current scale is returned.
+   *
+   *  Throws std::invalid_argument if the chip parameters do not describe a
+   *  motor which can move.
+   */
+  static PhysicalParameters calculatePhysicalParameters(
+      ChipParameters const& chipParameters, double systemClock, double nStepsPerTurn);
+
  private:
   static const double secondsPerMinute;
   static const double nVMaxValues;
