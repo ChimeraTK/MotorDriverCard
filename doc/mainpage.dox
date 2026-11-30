@@ -44,10 +44,15 @@ firmware and probably will never change.
 
 \image html QtMotorConfigCalculator00.06.01.png
 
-An existing config file can be opened with the "Load XML file" button. This restores the expert settings and the
-enabled state of both motors. A motor is activated if the file enables it or contains settings which differ from the
-defaults. The basic configuration cannot be reconstructed from the chip parameters, so its fields keep their values
-and recalculate the affected expert settings when they are changed.
+An existing config file can be opened with the "Load XML file" button. This restores the expert settings, the basic
+configuration and the enabled state of both motors. A motor is activated if the file enables it or contains settings
+which differ from the defaults.
+
+Most basic configuration values are derived from the chip parameters of the file. The system clock is not stored in a
+config file, and only the product of the full steps per turn and the maximum velocity is encoded in the chip
+parameters, so these two fields keep their values and the maximum velocity is derived. The displayed chip parameters
+are taken directly from the file, so loading does not change the configuration through rounding errors.
+The first change of a basic configuration value recalculates the affected expert settings as before.
 
 \section expert_parameters Expert Section: Manually editing the config XML file
 
