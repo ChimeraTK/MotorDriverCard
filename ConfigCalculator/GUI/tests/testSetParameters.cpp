@@ -1,7 +1,9 @@
 #define BOOST_TEST_DYN_LINK
 #define BOOST_TEST_MODULE SetParametersTest
 
+#include "ConfigCalculator.h"
 #include "getParameters.h"
+#include "MotorConfigWidget.h"
 #include "MotorDriverCardConfigXML.h"
 #include "ParametersPanel.h"
 #include "populatePanels.h"
@@ -12,6 +14,10 @@
 #include <cstdio>
 #include <fstream>
 #include <QApplication>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QLabel>
+#include <QSpinBox>
 #include <sstream>
 #include <string>
 
@@ -103,6 +109,73 @@ BOOST_AUTO_TEST_CASE(RoundTripThroughPanels) {
   std::remove(inputFileName.c_str());
   std::remove(expectedFileName.c_str());
   std::remove(actualFileName.c_str());
+}
+
+// The values of a config file which was written for a motor with 16 microsteps,
+// 200 full steps per turn, 400 RPM, 0.1 s to vMax and 1 A maximum current at a
+// system clock of 32 MHz.
+static mtca4u::MotorControlerConfig getConfigFileMotorConfig() {
+  mtca4u::MotorControlerConfig config;
+  config.dividersAndMicroStepResolutionData.setDATA(0x5904);
+  config.driverControlData.setPayloadData(0x4);
+  config.maximumAcceleration = 0x728;
+  config.maximumVelocity = 0x576;
+  config.proportionalityFactorData.setDATA(0xD905);
+  config.stallGuardControlData.setPayloadData(0x1001C);
+  config.enabled = true;
+  return config;
+}
+
+BOOST_AUTO_TEST_CASE(ShowConfigInBasicConfiguration) {
+  MotorConfigWidget widget;
+  widget.setConfig(getConfigFileMotorConfig());
+
+  // the values which can be derived from the chip parameters
+  BOOST_CHECK_EQUAL(widget.findChild<QSpinBox*>("maxRPM")->value(), 400);
+  BOOST_CHECK_CLOSE(widget.findChild<QDoubleSpinBox*>("timeToVMax")->value(), 0.1, 0.1);
+  BOOST_CHECK_CLOSE(widget.findChild<QDoubleSpinBox*>("iMax")->value(), 1., 0.1);
+  BOOST_CHECK_EQUAL(widget.findChild<QComboBox*>("microsteps")->currentIndex(), 4);
+  BOOST_CHECK_EQUAL(widget.findChild<QComboBox*>("positiveEndSwitchComboBox")->currentIndex(), 0);
+  BOOST_CHECK_EQUAL(widget.findChild<QComboBox*>("negativeEndSwitchComboBox")->currentIndex(), 0);
+
+  // the values which are not part of a config file keep their input values
+  BOOST_CHECK_EQUAL(widget.findChild<QSpinBox*>("systemClock")->value(), 32);
+  BOOST_CHECK_EQUAL(widget.findChild<QSpinBox*>("nStepsPerTurn")->value(), 200);
+
+  // the calculated chip parameters are taken from the config file
+  BOOST_CHECK_EQUAL(widget.findChild<QLabel*>("pulseDivDisplay")->text().toStdString(), std::string("5"));
+  BOOST_CHECK_EQUAL(widget.findChild<QLabel*>("rampDivDisplay")->text().toStdString(), std::string("9"));
+  BOOST_CHECK_EQUAL(widget.findChild<QLabel*>("vMaxDisplay")->text().toStdString(), std::string("1398"));
+  BOOST_CHECK_EQUAL(widget.findChild<QLabel*>("aMaxDisplay")->text().toStdString(), std::string("1832"));
+  BOOST_CHECK_EQUAL(widget.findChild<QLabel*>("pDivDisplay")->text().toStdString(), std::string("5"));
+  BOOST_CHECK_EQUAL(widget.findChild<QLabel*>("pMulDisplay")->text().toStdString(), std::string("89"));
+  BOOST_CHECK_EQUAL(
+      widget.findChild<QLabel*>("controllerMicrostepValueDisplay")->text().toStdString(), std::string("4"));
+  BOOST_CHECK_EQUAL(widget.findChild<QLabel*>("driverMicrostepValueDisplay")->text().toStdString(), std::string("4"));
+  BOOST_CHECK_EQUAL(widget.findChild<QLabel*>("currentScaleDisplay")->text().toStdString(), std::string("28"));
+}
+
+BOOST_AUTO_TEST_CASE(ShowEndSwitchConfigInBasicConfiguration) {
+  mtca4u::MotorControlerConfig config = getConfigFileMotorConfig();
+  config.referenceConfigAndRampModeData.setDATA(ConfigCalculator::IGNORE_NEGATIVE);
+
+  MotorConfigWidget widget;
+  widget.setConfig(config);
+
+  BOOST_CHECK_EQUAL(widget.findChild<QComboBox*>("positiveEndSwitchComboBox")->currentIndex(), 0);
+  BOOST_CHECK_EQUAL(widget.findChild<QComboBox*>("negativeEndSwitchComboBox")->currentIndex(), 1);
+}
+
+BOOST_AUTO_TEST_CASE(KeepInputsForUnrepresentableConfig) {
+  mtca4u::MotorControlerConfig config;
+  config.maximumVelocity = 0;
+  config.maximumAcceleration = 0x728;
+
+  MotorConfigWidget widget;
+  widget.setConfig(config);
+
+  BOOST_CHECK_EQUAL(widget.findChild<QSpinBox*>("maxRPM")->value(), 200);
+  BOOST_CHECK_EQUAL(widget.findChild<QLabel*>("vMaxDisplay")->text().toStdString(), std::string("1398"));
 }
 
 BOOST_AUTO_TEST_SUITE_END()

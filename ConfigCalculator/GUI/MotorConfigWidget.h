@@ -37,6 +37,14 @@ class MotorConfigWidget : public QWidget {
    */
   void setMotorEnabled(bool motorEnabled);
 
+  /** Show the physical values of a config file which was loaded from disk.
+   *  The inputs are derived from the chip parameters and the calculated chip
+   *  parameters are taken directly from the config, so loading does not change
+   *  the config through rounding errors. The physical values which cannot be
+   *  derived from the chip parameters keep the current input values.
+   */
+  void setConfig(mtca4u::MotorControlerConfig const& config);
+
   /** Assign an expert panel which is updated with the newly calculated
    * parameters
    */
@@ -51,6 +59,8 @@ class MotorConfigWidget : public QWidget {
   void updateChipParameters();
   void updateMotorExpertPanel();
   ConfigCalculator::EndSwitchConfig getEndSwitchConfig();
+  void setPhysicalParameters(ParametersCalculator::PhysicalParameters const& physicalParameters,
+      ConfigCalculator::EndSwitchConfig endSwitchConfig);
 
   Ui::MotorConfigWidgetForm _motorConfigWidgetForm;
 

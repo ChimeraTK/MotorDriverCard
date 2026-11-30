@@ -5,6 +5,7 @@
 #include <cmath>
 #include <list>
 #include <QMessageBox>
+#include <QSignalBlocker>
 #include <stdexcept>
 #include <string>
 
@@ -128,6 +129,56 @@ void MotorConfigWidget::updateMotorExpertPanel() {
       "dividersAndMicroStepResolutionData", calculatedConfig.dividersAndMicroStepResolutionData.getDATA());
   _motorExpertPanel->setParameter("maximumVelocity", calculatedConfig.maximumVelocity);
   _motorExpertPanel->setParameter("maximumAcceleration", calculatedConfig.maximumAcceleration);
+}
+
+void MotorConfigWidget::setConfig(mtca4u::MotorControlerConfig const& config) {
+  auto const chipParameters = ConfigCalculator::getChipParameters(config);
+
+  try {
+    setPhysicalParameters(
+        ParametersCalculator::calculatePhysicalParameters(
+            chipParameters, _motorConfigWidgetForm.systemClock->value(), _motorConfigWidgetForm.nStepsPerTurn->value()),
+        ConfigCalculator::getEndSwitchConfig(config));
+  }
+  catch(std::invalid_argument const&) {
+    // The config cannot be expressed by the physical parameters (e.g. the motor
+    // cannot move). The inputs keep their values.
+    return;
+  }
+
+  // Show the chip parameters of the config instead of recalculating them, so
+  // loading does not change the config through rounding errors.
+  _chipParameters = chipParameters;
+  updateChipParameters();
+}
+
+void MotorConfigWidget::setPhysicalParameters(ParametersCalculator::PhysicalParameters const& physicalParameters,
+    ConfigCalculator::EndSwitchConfig endSwitchConfig) {
+  // The inputs belong together, so no intermediate values may be recalculated.
+  QSignalBlocker const iMaxBlocker(_motorConfigWidgetForm.iMax);
+  QSignalBlocker const maxRPMBlocker(_motorConfigWidgetForm.maxRPM);
+  QSignalBlocker const timeToVMaxBlocker(_motorConfigWidgetForm.timeToVMax);
+  QSignalBlocker const microstepsBlocker(_motorConfigWidgetForm.microsteps);
+  QSignalBlocker const positiveEndSwitchBlocker(_motorConfigWidgetForm.positiveEndSwitchComboBox);
+  QSignalBlocker const negativeEndSwitchBlocker(_motorConfigWidgetForm.negativeEndSwitchComboBox);
+
+  // The current scale is calculated by rounding down, so round the current up
+  // to the resolution of the spin box to stay in the range which results in
+  // the stored current scale.
+  double const currentStep = _motorConfigWidgetForm.iMax->singleStep();
+  _motorConfigWidgetForm.iMax->setValue(std::ceil(physicalParameters.iMax / currentStep) * currentStep);
+
+  _motorConfigWidgetForm.maxRPM->setValue(static_cast<int>(std::lround(physicalParameters.maxRPM)));
+  _motorConfigWidgetForm.timeToVMax->setValue(physicalParameters.timeToVMax);
+  _motorConfigWidgetForm.microsteps->setCurrentIndex(
+      static_cast<int>(std::lround(std::log2(physicalParameters.microsteps))));
+
+  auto const positiveEnabled =
+      endSwitchConfig == ConfigCalculator::USE_BOTH || endSwitchConfig == ConfigCalculator::IGNORE_NEGATIVE;
+  auto const negativeEnabled =
+      endSwitchConfig == ConfigCalculator::USE_BOTH || endSwitchConfig == ConfigCalculator::IGNORE_POSITIVE;
+  _motorConfigWidgetForm.positiveEndSwitchComboBox->setCurrentIndex(positiveEnabled ? 0 : 1);
+  _motorConfigWidgetForm.negativeEndSwitchComboBox->setCurrentIndex(negativeEnabled ? 0 : 1);
 }
 
 void MotorConfigWidget::setMotorEnabled(bool motorEnabled) {

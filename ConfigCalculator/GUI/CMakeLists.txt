@@ -32,6 +32,7 @@ install(TARGETS ${PROJECT_NAME}
 if(TESTING_IS_ENABLED)
   add_executable(testSetParameters
     tests/testSetParameters.cpp
+    MotorConfigWidget.cc MotorConfigWidget.h
     ParametersPanel.cc ParametersPanel.h
     ParameterWidget.cc ParameterWidget.h
     populatePanels.cc populatePanels.h

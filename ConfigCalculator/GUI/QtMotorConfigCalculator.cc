@@ -124,7 +124,11 @@ void QtMotorConfigCalculator::applyConfig(mtca4u::MotorDriverCardConfig const& c
 
     // Sparse files omit registers that keep their default. A written motor
     // without an explicit enable flag therefore still has to be activated.
-    motorConfigWidgets[motorID]->setMotorEnabled(motorConfig.enabled || motorConfig != defaultMotorConfig);
+    bool const motorIsConfigured = motorConfig != defaultMotorConfig;
+    if(motorIsConfigured) {
+      motorConfigWidgets[motorID]->setConfig(motorConfig);
+    }
+    motorConfigWidgets[motorID]->setMotorEnabled(motorConfig.enabled || motorIsConfigured);
   }
 }
 
