@@ -526,8 +526,11 @@ namespace mtca4u {
     auto currentScale =
         std::clamp(requestedCurrentScale, iMaxTMC260C_MIN_CURRENT_SCALE_VALUE, hardLimitForCurrentScale);
 
-    // Make sure that we do not exceed the requested current
-    if(currentScale > iMaxTMC260C_MIN_CURRENT_SCALE_VALUE && convertCurrentScaletoAmps(currentScale) > currentInAmps) {
+    // Tolerate rounding errors: only step down if the current exceeds the
+    // target by 1% or more.
+    constexpr double allowedCurrentOvershoot = 1.01;
+    if(currentScale > iMaxTMC260C_MIN_CURRENT_SCALE_VALUE &&
+        convertCurrentScaletoAmps(currentScale) > allowedCurrentOvershoot * currentInAmps) {
       --currentScale;
     }
     return currentScale;
