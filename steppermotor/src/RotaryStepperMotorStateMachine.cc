@@ -16,9 +16,6 @@ namespace ChimeraTK::MotorDriver {
   RotaryStepperMotorStateMachine::RotaryStepperMotorStateMachine(RotaryStepperMotor& motor)
   : ReferenceStateMachine(motor) {
     _calibrating.setTransition(BasicStepperMotor::StateMachine::disableEvent, &_disabled, [this] {
-      // The entry action runs in the disabling thread, which holds the motor
-      // mutex (setEnabled()). The mutex is not recursive, so it must not be
-      // locked here.
       actionStop();
       actionDisable();
     });
