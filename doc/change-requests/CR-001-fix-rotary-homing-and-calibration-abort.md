@@ -5,7 +5,7 @@
 - Synopsis: Disabling a rotary motor during calibration has no effect today,
   while stopping it aborts the calibration. Move verification counts an active
   reference switch as a completed move, which a rotary stage never stops at.
-- Status: TESTS REVIEWED
+- Status: READY TO IMPLEMENT (from TESTS REVIEWED)
 
 ## Requirements
 
@@ -48,6 +48,22 @@ Location: `steppermotor/src/ReferenceStateMachine.cc` (modified).
   - `calibrate()` dispatches the event under `_motor._mutex` and returns after
     the entry action, so a disable or stop dispatched afterwards is not
     overwritten.
+- `moveToEndSwitch()` (modified): while it waits for the commanded search chunk
+  to finish, it polls `_stopAction` and `_moveInterrupted` once per wakeup period
+  and returns early when either is set.
+  - An abort therefore does not depend on the hardware reporting standstill: a
+    stopped or stuck motor leaves the wait at the next wakeup.
+  - `findEndSwitch()` then sees the flag at the top of its loop and takes the
+    abort path before it commands another chunk or applies the stall guard.
+- Abort path (modified): `moveToEndSwitch()` returns early, `findEndSwitch()`
+  and the final check see `_stopAction`, and `failCalibration()` reports
+  `Error::CALIBRATION_ERROR`, sets `CalibrationMode::NONE` and clears the
+  calibration data.
+  - The existing `stopEvent` transition of `_calibrating` sets `_stopAction`
+    and leaves for `_idle`; the worker leaves the running chunk at the next
+    wakeup and the target reset of `failCalibration()` stops the motion.
+  - The stall guard may set `_moveInterrupted` when the disable prevented the
+    first step; the reported outcome is the same.
 
 ### RotaryStepperMotorStateMachine (modified)
 
@@ -72,14 +88,6 @@ Location: `steppermotor/src/RotaryStepperMotorStateMachine.cc` (modified).
     transition for it.
 - `performCalibration()` (modified): no longer clears `_stopAction`;
   `actionStartCalib()` does.
-- Abort path (unchanged): `findEndSwitch()` and the final check see
-  `_stopAction`, and `failCalibration()` reports `Error::CALIBRATION_ERROR`,
-  sets `CalibrationMode::NONE` and clears the calibration data.
-  - The existing `stopEvent` transition of `_calibrating` takes this path. It
-    sets `_stopAction` and leaves for `_idle`, so the motor stays in the chunk it
-    is in and the target reset of `failCalibration()` leaves it standing.
-  - The stall guard may set `_moveInterrupted` when the disable prevented the
-    first step; the reported outcome is the same.
 
 ### RotaryStepperMotor (modified)
 
@@ -122,24 +130,28 @@ Location: `steppermotor/include/RotaryStepperMotor.h` (modified).
   - `testCancellationClearsTargetDespiteReferenceWriteFailure` (modified): the
     existing stop during the home search, extended with `getCalibrationFailed()`
     and `Error::CALIBRATION_ERROR`.
+    - Calls `stop()` without advancing the dummy, so the abort must not wait for
+      the search chunk to finish.
     - Covers the stop half of the abort requirement; the case already asserts
       idle, a cleared target and `CalibrationMode::NONE`.
-  - `testStopDuringCalibrationStopsTheSearch`: stop while the home search runs.
-    - Advances half of the running chunk, calls `stop()`, finishes the chunk and
-      waits for idle.
+  - `testStopDuringCalibrationAbortsUnfinishedChunk`: stop while the home search
+    runs and its chunk is still unfinished.
+    - Starts a calibration, waits for a search target which differs from the
+      actual position, confirms that the dummy reports the chunk as moving and
+      calls `stop()` without advancing the dummy.
     - Asserts idle, the motor still enabled, target and actual position equal,
       `getCalibrationFailed()`, `Error::CALIBRATION_ERROR`,
       `CalibrationMode::NONE`, a calibration time of 0, and an unchanged target
       after more than one wakeup period of the search loop.
     - Covers the stop half of the abort requirement and that the abort commands
-      no further search chunk; the extended
+      no further search chunk without waiting for the hardware; the extended
       `testCancellationClearsTargetDespiteReferenceWriteFailure` covers the
       teardown which must also work when the calibration write fails.
   - `testDisableDuringCalibrationStopsAndDisables`: disable while the home
     search runs.
     - Starts a calibration, waits with a bounded deadline for a search target
-      that differs from the actual position, advances the dummy with
-      `moveTowardsTarget(0.5)` and disables while the motor is still moving.
+      that differs from the actual position and disables while the motor is
+      still moving.
     - Asserts the `disabled` state through `waitForState()`, `getEnabled()`
       false, target and actual position equal, `getCalibrationFailed()`,
       `Error::CALIBRATION_ERROR`, `CalibrationMode::NONE` and a calibration time
@@ -163,14 +175,15 @@ Location: `steppermotor/include/RotaryStepperMotor.h` (modified).
 Fixture premises:
 
 - The cases use the existing `StepperMotorRotaryTestFixture`, which enables the
-  motor with `setEnabled(true)`. The dummy steps while a search target is open,
-  and `moveTowardsTarget(0.5)` advances it half of the remaining distance.
+  motor with `setEnabled(true)`. With a search target open, the dummy reports
+  the motor as moving, but it only advances when the test calls
+  `moveTowardsTarget()`. The abort cases leave it in place and expect the abort
+  without that call.
 - The dummy reports a switch active only while that switch is enabled, and it
   stays put while the active switch lies in the travel direction.
-- The `StepperMotorRotaryTestFixture` constructor ends with
-  `_motorControlerDummy->moveTowardsTarget(0, false, false, true)`: the reboot
-  leaves both hardware stops enabled and the motor current off, so the fixture
-  switches the stops off and the motor current on afterwards.
+- The `StepperMotorRotaryTestFixture` constructor calls `setPositiveEndSwitch()`
+  and `resetInternalStateToDefaults()`, disables both stops and enables the
+  motor; it does not call `moveTowardsTarget()`.
 - After calibration both stops are disabled and the dummy counter still sits on
   the positive switch. The move case enables the positive stop at runtime, which
   breaks the configuration the constructor allows, to make the dummy report the
@@ -221,12 +234,18 @@ Not covered:
   call. The identical pattern and warning already exist on master for limitsOK
   (line 39), so a NOLINT here would only add noise; it also matches the
   neighbouring override.
-- DI-5 [ACCEPTED] The Test plan's fixture premise still claims the
+- DI-5 [DONE] The Test plan's fixture premise still claimed the
   StepperMotorRotaryTestFixture constructor ends with
   `_motorControlerDummy->moveTowardsTarget(0, false, false, true)`. It does not:
   the constructor calls setPositiveEndSwitch(), resetInternalStateToDefaults(),
-  disables both stops and calls setEnabled(true)
-  (tests/src/steppermotor/testStepperMotorRotary.cc:67-79, no moveTowardsTarget
-  call anywhere in the constructor). The bullet also contradicts the first
-  premise bullet, which DI-1 corrected to state the enabled motor. Descriptive
-  only, the tests themselves are correct.
+  disables both stops and calls setEnabled(true). The bullet contradicted the
+  first premise bullet, which DI-1 corrected to state the enabled motor. The
+  bullet now describes the constructor correctly.
+- DI-6 [DONE] Review: the stop case advanced the dummy to finish the running
+  search chunk before the worker could reach its abort check, and the abort path
+  waited for `isMotorMoving()` with no abort check at all. A stop therefore
+  depended on a hardware answer, which a stuck motor never gives.
+  `ReferenceStateMachine::moveToEndSwitch()` now returns early when
+  `_stopAction` or `_moveInterrupted` is set, and
+  `testStopDuringCalibrationAbortsUnfinishedChunk` no longer touches the dummy.
+  The two other abort cases also dropped their `moveTowardsTarget()` calls.

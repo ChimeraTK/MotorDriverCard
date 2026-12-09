@@ -95,6 +95,11 @@ namespace ChimeraTK::MotorDriver {
           _motor._motorController->getActualPosition() + static_cast<int>(sign) * getOffset());
     }
     while(_motor._motorController->isMotorMoving()) {
+      // Do not wait for the hardware to finish the chunk: a stop, or a motor that
+      // stalled, must abort the search here.
+      if(_stopAction.load() || _moveInterrupted.load()) {
+        return;
+      }
       std::this_thread::sleep_for(std::chrono::milliseconds(wakeupPeriodInMilliseconds));
     }
   }

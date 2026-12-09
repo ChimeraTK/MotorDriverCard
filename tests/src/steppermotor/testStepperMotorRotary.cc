@@ -194,7 +194,6 @@ BOOST_AUTO_TEST_CASE(testCancellationClearsTargetDespiteReferenceWriteFailure) {
   _motorControlerDummy->failNextReferenceSwitchOperation(
       mtca4u::MotorControlerDummy::ReferenceSwitchFailure::WRITE_POSITIVE_CALIBRATION);
   _stepperMotor->stop();
-  _motorControlerDummy->moveTowardsTarget(1);
   BOOST_REQUIRE(waitForCalibrationFinished());
   BOOST_CHECK_EQUAL(_stepperMotor->getTargetPositionInSteps(), 0);
   switches = _motorControlerDummy->getReferenceSwitchData();
@@ -215,9 +214,6 @@ BOOST_AUTO_TEST_CASE(testDisableDuringCalibrationStopsAndDisables) {
   BOOST_REQUIRE(switches.getPositiveSwitchEnabled());
   BOOST_REQUIRE(!switches.getNegativeSwitchEnabled());
 
-  // The dummy stops at the enabled home stop, which lies beyond the search
-  // target, so a partial step leaves the motor short of its target.
-  _motorControlerDummy->moveTowardsTarget(0.5);
   BOOST_REQUIRE_LT(_stepperMotor->getCurrentPositionInSteps(), _stepperMotor->getTargetPositionInSteps());
 
   _stepperMotor->setEnabled(false);
@@ -232,20 +228,20 @@ BOOST_AUTO_TEST_CASE(testDisableDuringCalibrationStopsAndDisables) {
 }
 
 /**
- * Stopping the motor while the home search runs must end the calibration and
- * leave the motor standing, without commanding another search chunk.
+ * Stopping during the home search must abort it even though the running search
+ * chunk has not finished. A stuck motor, which never reaches its chunk target,
+ * is precisely the case in which the user presses stop.
  */
-BOOST_AUTO_TEST_CASE(testStopDuringCalibrationStopsTheSearch) {
+BOOST_AUTO_TEST_CASE(testStopDuringCalibrationAbortsUnfinishedChunk) {
   awaitCalibrationSearch();
 
-  // Advance part of the running chunk, so the stop lands in a moving search.
-  _motorControlerDummy->moveTowardsTarget(0.5);
+  // The dummy does not step on its own, so this chunk would never complete.
+  // The stop must not depend on it.
+  BOOST_REQUIRE(_motorControlerDummy->isMotorMoving());
   BOOST_REQUIRE_LT(_stepperMotor->getCurrentPositionInSteps(), _stepperMotor->getTargetPositionInSteps());
 
   _stepperMotor->stop();
 
-  // Finish the chunk the worker is waiting in, so it reaches its abort check.
-  _motorControlerDummy->moveTowardsTarget(1);
   BOOST_REQUIRE(waitForCalibrationFinished());
 
   BOOST_CHECK_EQUAL(getCalibrationFailed(), true);
