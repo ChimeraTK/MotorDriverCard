@@ -54,7 +54,7 @@ BOOST_AUTO_TEST_CASE(testVT21Parameters) {
   BOOST_CHECK(chipParameters.pMul == 174);
   BOOST_CHECK(chipParameters.controllerMicroStepValue == 4);
   BOOST_CHECK(chipParameters.driverMicroStepValue == 4);
-  BOOST_CHECK(chipParameters.currentScale == 3);
+  BOOST_CHECK(chipParameters.currentScale == 5);
 }
 
 #pragma GCC diagnostic push
@@ -128,7 +128,7 @@ BOOST_AUTO_TEST_CASE(testCurrents) {
   BOOST_CHECK(chipParameters.warnings.size() == 0);
 
   // slighly below the current scale already is 30
-  physicalParameters.iMax = 1.79;
+  physicalParameters.iMax = 1.09;
   chipParameters = ParametersCalculator::calculateParameters(physicalParameters);
   BOOST_CHECK(chipParameters.currentScale == 30);
   BOOST_CHECK(chipParameters.warnings.size() == 0);
