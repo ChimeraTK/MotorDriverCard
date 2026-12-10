@@ -36,7 +36,8 @@ class StepperMotorRotaryTestFixture {
   StepperMotorRotaryTestFixture();
   void waitToSetTargetPos(int targetPos);
   void waitForPositiveEndSwitchActive();
-  void awaitCalibrationSearch();
+  /// Start a calibration and wait until its first search chunk is in flight.
+  bool awaitCalibrationSearch();
   bool waitForState(std::string stateName, unsigned timeoutInSeconds);
   bool waitForCalibrationFinished(unsigned timeoutInSeconds);
 
@@ -124,17 +125,23 @@ void StepperMotorRotaryTestFixture::waitForPositiveEndSwitchActive() {
   }
 }
 
-void StepperMotorRotaryTestFixture::awaitCalibrationSearch() {
-  BOOST_REQUIRE(waitForState("idle"));
-  BOOST_REQUIRE(_stepperMotor->calibrate() == ExitStatus::SUCCESS);
-  BOOST_REQUIRE(waitForState("calibrating"));
+bool StepperMotorRotaryTestFixture::awaitCalibrationSearch() {
+  if(!waitForState("idle")) {
+    return false;
+  }
+  if(_stepperMotor->calibrate() != ExitStatus::SUCCESS) {
+    return false;
+  }
+  if(!waitForState("calibrating")) {
+    return false;
+  }
   // The worker thread has started the search once the dummy holds a search
   // target that differs from the position it started from.
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while(std::chrono::steady_clock::now() < deadline && _stepperMotor->getTargetPositionInSteps() == 0) {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
-  BOOST_REQUIRE_NE(_stepperMotor->getTargetPositionInSteps(), 0);
+  return _stepperMotor->getTargetPositionInSteps() != 0;
 }
 
 void StepperMotorRotaryTestFixture::driveUntilEndSwitchActive() {
@@ -181,13 +188,7 @@ BOOST_AUTO_TEST_CASE(testRequiresDisabledHardwareStops) {
 }
 
 BOOST_AUTO_TEST_CASE(testCancellationClearsTargetDespiteReferenceWriteFailure) {
-  BOOST_REQUIRE(waitForState("idle"));
-  BOOST_REQUIRE(_stepperMotor->calibrate() == ExitStatus::SUCCESS);
-  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-  while(_stepperMotor->getTargetPositionInSteps() == 0 && std::chrono::steady_clock::now() < deadline) {
-    std::this_thread::sleep_for(std::chrono::milliseconds(10));
-  }
-  BOOST_CHECK_NE(_stepperMotor->getTargetPositionInSteps(), 0);
+  BOOST_REQUIRE(awaitCalibrationSearch());
   auto switches = _motorControlerDummy->getReferenceSwitchData();
   BOOST_CHECK(switches.getPositiveSwitchEnabled());
   BOOST_CHECK(!switches.getNegativeSwitchEnabled());
@@ -209,7 +210,7 @@ BOOST_AUTO_TEST_CASE(testCancellationClearsTargetDespiteReferenceWriteFailure) {
  * the motor disabled and report the aborted calibration.
  */
 BOOST_AUTO_TEST_CASE(testDisableDuringCalibrationStopsAndDisables) {
-  awaitCalibrationSearch();
+  BOOST_REQUIRE(awaitCalibrationSearch());
   auto switches = _motorControlerDummy->getReferenceSwitchData();
   BOOST_REQUIRE(switches.getPositiveSwitchEnabled());
   BOOST_REQUIRE(!switches.getNegativeSwitchEnabled());
@@ -233,7 +234,7 @@ BOOST_AUTO_TEST_CASE(testDisableDuringCalibrationStopsAndDisables) {
  * is precisely the case in which the user presses stop.
  */
 BOOST_AUTO_TEST_CASE(testStopDuringCalibrationAbortsUnfinishedChunk) {
-  awaitCalibrationSearch();
+  BOOST_REQUIRE(awaitCalibrationSearch());
 
   // The dummy does not step on its own, so this chunk would never complete.
   // The stop must not depend on it.
