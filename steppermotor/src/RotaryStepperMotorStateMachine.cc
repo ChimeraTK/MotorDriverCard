@@ -24,7 +24,6 @@ namespace ChimeraTK::MotorDriver {
   void RotaryStepperMotorStateMachine::performCalibration() {
     // Publish worker completion after all homing cleanup.
     auto asyncActionGuard = cppext::finally([&] { _asyncActionActive.store(false); });
-    std::cerr << "rotary calibration: starting home search" << std::endl;
     _motor._calibrationFailed.exchange(false);
     _stopAction.exchange(false);
     _moveInterrupted.exchange(false);
@@ -79,7 +78,6 @@ namespace ChimeraTK::MotorDriver {
       }
       bool stopDisabled = false;
       bool speedRestored = true;
-      int homePosition = 0;
       {
         auto restoreStop = cppext::finally([&] {
           if(!searchTargetCleared) {
@@ -113,7 +111,6 @@ namespace ChimeraTK::MotorDriver {
           findEndSwitch(Sign::POSITIVE, deadline);
 
           refineHomePosition(deadline, savedSpeed, speedRestored);
-          homePosition = _motor.getCurrentPositionInSteps();
           std::unique_lock<boost::mutex> lock(_motor._mutex);
           if(_moveInterrupted.load() || _stopAction.load()) {
             lock.unlock();
@@ -138,7 +135,6 @@ namespace ChimeraTK::MotorDriver {
       else {
         // The counter was re-based at the home switch. Persist that origin
         // so the saved calibration is independent of the search offset.
-        std::cerr << "rotary calibration: home switch found at position " << homePosition << " steps" << std::endl;
         constexpr int calibPositiveEndSwitchInSteps = 0;
         constexpr int calibNegativeEndSwitchInSteps = 0;
 
