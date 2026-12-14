@@ -93,11 +93,9 @@ namespace ChimeraTK::MotorDriver {
         // dropped. Log a warning so such cases (e.g. a move command while
         // the motor is in the "error" state) are visible, including the
         // consequence for the command and how to recover.
-        const std::string stateName = _currentState->getName();
-        const std::string hint =
-            stateName == "error" ? "; the motor is in the error state, reset the error first to recover" : "";
-        std::cerr << "StateMachine: ignoring event '" << event.getName() << "' in state '" << stateName
-                  << "' (no transition defined, the command has no effect" << hint << ")" << std::endl;
+        if(_currentState->getName() == "error") {
+          std::cerr << "StateMachine is in error state. Reset the error first to recover" << std::endl;
+        }
       }
     }
 
